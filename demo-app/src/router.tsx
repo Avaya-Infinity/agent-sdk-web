@@ -16,7 +16,7 @@ import { QueuesPage } from '@/components/queues/QueuesPage';
  * Note: /viewing redirects to /interactions for back-compat — the viewing
  * surface is now a tab inside the Interactions page.
  */
-export function createAppRouter(user: User, onSignOut?: () => void) {
+export function createAppRouter(user: User, onSignOut?: () => Promise<void>) {
   return createBrowserRouter(
     [
       {

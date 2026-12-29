@@ -1,5 +1,7 @@
-import { useState, useEffect } from 'react';
-import { AvayaInfinityAgentSdk, LogLevel, OAuthMode, SdkEventType, UserEventType } from '@avaya/infinity-agent-sdk';import type { User } from '@avaya/infinity-agent-sdk';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { flushSync } from 'react-dom';
+import { Button } from '@/components/ui/button';
+import { AvayaInfinityAgentSdk, LogLevel, OAuthMode, SdkEventType, SdkState, UserEventType } from '@avaya/infinity-agent-sdk';import type { User } from '@avaya/infinity-agent-sdk';
 import SdkManager from './sdk-manager';
 import Settings, { type Config } from './Settings';
 import Agent from './Agent';
@@ -30,6 +32,8 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isInitializing, setIsInitializing] = useState(false);
+  const [signOutStatus, setSignOutStatus] = useState<'idle' | 'pending' | 'failed'>('idle');
+  const signOutAttemptRef = useRef<object | null>(null);
 
   // Handle OAuth redirect or first-login on component mount.
   //
@@ -66,26 +70,27 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-
+  // Detach on early user logout; SDK_DESTROYED owns the final Settings transition.
   useEffect(() => {
+    const destroyedId = AvayaInfinityAgentSdk.subscribe(SdkEventType.SDK_DESTROYED, () => {
+      signOutAttemptRef.current = null;
+      setSignOutStatus('idle');
+      setAuthenticated(false);
+      setUser(null);
+      sessionStorage.removeItem('sdkConfig');
+      SdkManager.reset();
+    });
     const sessionDestroyedId = AvayaInfinityAgentSdk.subscribe(
         SdkEventType.SESSION_DESTROYED,
-        (event) => {
+        () => {
             logger.info('Session destroyed');
-            setAuthenticated(false);
-            setUser(null);
-            setError(`Your session was terminated by the server. Error: ${event.payload.errorMessage}`);
-            SdkManager.reset();
         }
     );
     const tokenRefreshFailedId = AvayaInfinityAgentSdk.subscribe(
         SdkEventType.TOKEN_REFRESH_FAILED,
         (event) => {
             logger.error('Token refresh failed');
-            setAuthenticated(false);
-            setUser(null);
             setError(`Your session has expired. Please sign in again. Error: ${event.payload.errorMessage}`);
-            SdkManager.reset();
         }
     );
     const initFailedId = AvayaInfinityAgentSdk.subscribe(
@@ -100,15 +105,19 @@ function App() {
     const userLogoutId = AvayaInfinityAgentSdk.subscribe(
       UserEventType.USER_LOGOUT,
       () => {
+        const state = AvayaInfinityAgentSdk.sdkState;
+        // During init (or while idle), no terminal teardown is guaranteed.
+        if (state !== SdkState.INITIALIZED && state !== SdkState.FAILED && state !== SdkState.DESTROYING) return;
         logger.info('User logged out');
-          setAuthenticated(false);
-          setUser(null);
-          setError("You have been logged out.");
-          SdkManager.reset();
+        // This client event precedes the SDK's platform-terminal teardown.
+        // Unlike session/token notices, it has not yet invalidated the User.
+        // Detach live subscriptions without issuing a second destroy request.
+        flushSync(() => setSignOutStatus('pending'));
       }
   );
 
     return () => {
+        AvayaInfinityAgentSdk.unsubscribe(SdkEventType.SDK_DESTROYED, destroyedId);
         AvayaInfinityAgentSdk.unsubscribe(SdkEventType.SESSION_DESTROYED, sessionDestroyedId);
         AvayaInfinityAgentSdk.unsubscribe(SdkEventType.TOKEN_REFRESH_FAILED, tokenRefreshFailedId);
         AvayaInfinityAgentSdk.unsubscribe(SdkEventType.INITIALIZATION_FAILED, initFailedId);
@@ -174,17 +183,45 @@ function App() {
   /**
    * Handle sign out from the application
    */
-  const handleSignOut = () => {
+  const handleSignOut = useCallback(async () => {
+    if (signOutAttemptRef.current) return;
+    const attempt = {};
+    signOutAttemptRef.current = attempt;
     logger.info('Logout requested');
-    void SdkManager.destroy()
-      .then(() => logger.info('SDK destroy completed'))
-      .catch((error: unknown) => logger.error('SDK destroy failed', getErrorDetails(error)));
-    // Clear stored config and auth state
-    sessionStorage.removeItem('sdkConfig');
-    setUser(null);
-    setAuthenticated(false);
-    setError(null);
-  };
+    // Explicit click/retry only: finish React subscription cleanup while the SDK
+    // User and Queue managers are still alive, before destroy invalidates them.
+    flushSync(() => setSignOutStatus('pending'));
+    try {
+      await SdkManager.destroy();
+      // SDK_DESTROYED owns the Settings transition before this Promise settles.
+    } catch (error: unknown) {
+      if (signOutAttemptRef.current === attempt) {
+        logger.error('SDK destroy failed', getErrorDetails(error));
+        setSignOutStatus('failed');
+      }
+    } finally {
+      if (signOutAttemptRef.current === attempt) signOutAttemptRef.current = null;
+    }
+  }, []);
+
+  // Do not remount a possibly invalid User after a failed sign-out request.
+  if (signOutStatus !== 'idle') {
+    return (
+      <main className="flex justify-center items-center min-h-screen w-full p-5">
+        <div className="max-w-md space-y-4 text-center">
+          {signOutStatus === 'pending' ? (
+            <p role="status" aria-live="polite">{strings.signOut.pending}</p>
+          ) : (
+            <>
+              <h1 className="text-lg font-semibold">{strings.signOut.failed}</h1>
+              <p role="alert" className="text-destructive">{strings.signOut.failureHelp}</p>
+              <Button onClick={() => void handleSignOut()}>{strings.signOut.retry}</Button>
+            </>
+          )}
+        </div>
+      </main>
+    );
+  }
 
   // Show loading state during SDK initialization (OAuth redirect or session restoration)
   if (isInitializing && !authenticated && !error) {

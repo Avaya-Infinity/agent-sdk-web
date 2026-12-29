@@ -270,7 +270,7 @@ function CallControlsBar({
 
               {/* Transfer button - Grey style with custom stacked arrows icon.
                   Enabled when canTransfer() (CONNECTED) OR canAttendedTransfer()
-                  (also true in conference/warm state so agent can add more participants). */}
+                  (further additions become available after Complete Conference restores CONNECTED). */}
               <Tooltip>
                 <TooltipTrigger asChild>
                   {(() => {

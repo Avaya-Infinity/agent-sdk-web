@@ -6,7 +6,7 @@ import { NotificationProvider } from '@/components/notifications/NotificationPro
 
 interface AgentProps {
   user: User;
-  onSignOut?: () => void;
+  onSignOut?: () => Promise<void>;
 }
 
 /**

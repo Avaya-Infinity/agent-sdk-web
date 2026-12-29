@@ -168,7 +168,7 @@ function ViewerAvatarStrip({
   // agent is functionally a viewer and should see the viewer-self cluster,
   // not the owner's manage-viewers click-to-expand behavior.
   const isOwner = interaction.isOwner && !interaction.isViewer();
-  // AXP-39050 parity: Assign-Owner is hidden in Elite. Check both flags so we
+  // Assign-Owner is hidden in Elite. Check both flags so we
   // disable it when either the interaction or the agent themselves are Elite.
   const isEliteContext = interaction.isElite || user.isEliteVoiceEnabled;
 

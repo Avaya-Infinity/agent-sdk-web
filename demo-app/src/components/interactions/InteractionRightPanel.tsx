@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type Interaction, type Message } from '@avaya/infinity-agent-sdk';
 import { cn } from '@/lib/utils';
 import { strings } from '@/locales/en';
@@ -24,8 +24,7 @@ interface InteractionRightPanelProps {
   /**
    * True whenever the Transfers tab should be available — typically when the user
    * has explicitly opened the panel OR when an attended transfer is in progress.
-   * The parent computes this so this component does not duplicate TransferPanel's
-   * visibility rules.
+   * The parent computes availability; this component owns tab visibility.
    */
   transfersTabAvailable: boolean;
   /** True when the user explicitly requested the Transfer panel via the Transfer button. */
@@ -58,9 +57,9 @@ function InteractionRightPanel({
   onTransferClose,
 }: InteractionRightPanelProps) {
   const [activeTab, setActiveTab] = useState<RightPanelTab>('messages');
+  const previousRequestedOpen = useRef(transferUserRequestedOpen);
 
-  // Auto-switch to Transfers when the user requests it; switch back to Messages
-  // when transfers are no longer available so the messages feed stays accessible.
+  // Select Transfers when it becomes available, including a restored conference.
   useEffect(() => {
     if (transfersTabAvailable) {
       setActiveTab('transfers');
@@ -68,6 +67,18 @@ function InteractionRightPanel({
       setActiveTab('messages');
     }
   }, [transfersTabAvailable]);
+
+  // React to button toggles, not initial false intent or ordinary rerenders.
+  useEffect(() => {
+    if (previousRequestedOpen.current === transferUserRequestedOpen) return;
+    previousRequestedOpen.current = transferUserRequestedOpen;
+    setActiveTab(transferUserRequestedOpen && transfersTabAvailable ? 'transfers' : 'messages');
+  }, [transferUserRequestedOpen, transfersTabAvailable]);
+
+  const handleTransferClose = () => {
+    setActiveTab('messages');
+    onTransferClose();
+  };
 
   return (
     // Tab strip and content card are independent siblings now: the tab strip
@@ -127,7 +138,8 @@ function InteractionRightPanel({
             <TransferPanel
               interaction={interaction}
               userRequestedOpen={transferUserRequestedOpen}
-              onClose={onTransferClose}
+              isVisible={activeTab === 'transfers'}
+              onClose={handleTransferClose}
             />
           </div>
         )}

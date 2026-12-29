@@ -3,63 +3,62 @@ import { createLogger } from '@/utils/logger';
 
 const logger = createLogger('SdkManager');
 
-/**
- * SDK Manager - Ensures SDK initialization happens only once
- * Handles idempotency so React components can call initialize() freely
- */
+/** Shares SDK initialization and destruction across React lifecycle calls. */
 class SdkManager {
   private static initPromise: Promise<User> | null = null;
+  private static destroyPromise: Promise<void> | null = null;
   private static isInitialized = false;
+  private static generation = 0;
 
-  /**
-   * Initialize the SDK (idempotent - safe to call multiple times)
-   * Returns immediately if already initialized or in progress
-   */
-  static async initialize(config: AvayaInfinityAgentSdkInitParams): Promise<User> {
-    // If initialization in progress or already complete, return the existing promise
+  /** Initialize once, including concurrent StrictMode callers. */
+  static initialize(config: AvayaInfinityAgentSdkInitParams): Promise<User> {
     if (this.initPromise) {
       logger.debug('SDK initialization promise reused');
       return this.initPromise;
     }
 
-    // Start initialization
-    this.initPromise = AvayaInfinityAgentSdk.init(config)
+    const generation = this.generation;
+    const promise = AvayaInfinityAgentSdk.init(config)
       .then((user: User) => {
-        this.isInitialized = true;
+        if (generation === this.generation) this.isInitialized = true;
         return user;
       })
-      .catch((error) => {
-        // Reset on error so initialization can be retried
-        this.initPromise = null;
+      .catch((error: unknown) => {
+        if (this.initPromise === promise) this.initPromise = null;
         throw error;
       });
 
-    return this.initPromise;
+    // init can publish INITIALIZATION_FAILED synchronously before returning.
+    if (generation === this.generation) this.initPromise = promise;
+    return promise;
   }
 
-  /**
-   * Check if SDK is initialized
-   */
   static getIsInitialized(): boolean {
     return this.isInitialized;
   }
 
-  /**
-   * Reset initialization state (useful for testing or logout)
-   */
+  /** Release the completed lifecycle so a new initialization can begin. */
   static reset(): void {
     logger.debug('SDK manager state reset');
+    this.generation++;
     this.initPromise = null;
+    this.destroyPromise = null;
     this.isInitialized = false;
   }
 
-  /**
-   * Destroy the SDK
-   */
-  static async destroy(): Promise<void> {
-    await AvayaInfinityAgentSdk.destroy();
-    this.initPromise = null;
-    this.isInitialized = false;
+  static destroy(): Promise<void> {
+    if (this.destroyPromise) return this.destroyPromise;
+    const generation = this.generation;
+    const promise = AvayaInfinityAgentSdk.destroy()
+      .then(() => {
+        // SDK_DESTROYED can reset the manager and start a new lifecycle first.
+        if (generation === this.generation) this.reset();
+      })
+      .finally(() => {
+        if (this.destroyPromise === promise) this.destroyPromise = null;
+      });
+    this.destroyPromise = promise;
+    return promise;
   }
 }
 

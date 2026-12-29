@@ -110,7 +110,7 @@ function InteractionListPanel({
             (interaction.currentStatus === InteractionStatus.PENDING && !interaction.isViewer())
             || (
                 interaction.currentStatus === InteractionStatus.ATTENDED_TRANSFER
-                && !interaction.isViewer()
+                && interaction.isConsultTarget
                 && !interaction.isOwner
                 && !interaction.transferDetails?.isAnswered
             );

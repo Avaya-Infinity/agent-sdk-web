@@ -31,6 +31,25 @@ interface AudioDeviceSettingsProps {
   user: User;
 }
 
+type AudioDevice = AudioInputDevice | AudioOutputDevice;
+
+function usableDevices(devices: AvailableAudioDevices): AvailableAudioDevices {
+  const hasUsableId = (device: AudioDevice) =>
+    typeof device.deviceId === 'string' && device.deviceId.trim().length > 0;
+  return {
+    inputDevices: devices.inputDevices.filter(hasUsableId),
+    outputDevices: devices.outputDevices.filter(hasUsableId),
+  };
+}
+
+function includesDevice(devices: AudioDevice[], id: string) {
+  return devices.some(device => device.deviceId === id);
+}
+
+function selectedDeviceId(devices: AudioDevice[], selectedId: string | undefined): string {
+  return devices.find(device => device.deviceId === selectedId)?.deviceId ?? devices[0]?.deviceId ?? '';
+}
+
 /**
  * AudioDeviceSettings Component
  *
@@ -40,6 +59,8 @@ interface AudioDeviceSettingsProps {
 export const AudioDeviceSettings = ({ user }: AudioDeviceSettingsProps) => {
   const { addNotification } = useNotifications();
   const [availableDevices, setAvailableDevices] = useState<AvailableAudioDevices>({ inputDevices: [], outputDevices: [] });
+  // Device events can arrive before React rerenders a previously enabled Save button.
+  const availableDevicesRef = useRef(availableDevices);
 
   const [appliedInput, setAppliedInput] = useState<string>('');
   const [appliedOutput, setAppliedOutput] = useState<string>('');
@@ -52,7 +73,8 @@ export const AudioDeviceSettings = ({ user }: AudioDeviceSettingsProps) => {
   const inventoryRevisionRef = useRef(0);
 
   const hasChanges =
-    pendingInput !== appliedInput || pendingOutput !== appliedOutput;
+    (pendingInput !== appliedInput && includesDevice(availableDevices.inputDevices, pendingInput)) ||
+    (pendingOutput !== appliedOutput && includesDevice(availableDevices.outputDevices, pendingOutput));
 
   // Load available devices and current selections
   const loadDevices = useCallback(async () => {
@@ -61,13 +83,15 @@ export const AudioDeviceSettings = ({ user }: AudioDeviceSettingsProps) => {
       setLoading(true);
       setError(null);
       
-      const devices = await user.getAvailableAudioDevices();
+      const inventory = await user.getAvailableAudioDevices();
       if (requestRevision !== inventoryRevisionRef.current) return;
+      const devices = usableDevices(inventory);
+      availableDevicesRef.current = devices;
       setAvailableDevices(devices);
 
       const selected = user.getSelectedAudioDevices();
-      const inputId = selected?.inputDevice?.deviceId || (devices.inputDevices[0]?.deviceId ?? '');
-      const outputId = selected?.outputDevice?.deviceId || (devices.outputDevices[0]?.deviceId ?? '');
+      const inputId = selectedDeviceId(devices.inputDevices, selected?.inputDevice?.deviceId);
+      const outputId = selectedDeviceId(devices.outputDevices, selected?.outputDevice?.deviceId);
 
       setAppliedInput(inputId);
       setAppliedOutput(outputId);
@@ -90,26 +114,25 @@ export const AudioDeviceSettings = ({ user }: AudioDeviceSettingsProps) => {
   useEffect(() => {
     const handlerId = user.subscribe(UserEventType.AUDIO_DEVICES_CHANGED, (event: AudioDevicesChangedEvent) => {
       inventoryRevisionRef.current += 1;
-      const devices = event.payload.available;
+      const devices = usableDevices(event.payload.available);
+      availableDevicesRef.current = devices;
       setAvailableDevices(devices);
       setError(null);
       setLoading(false);
 
       const selected = event.payload.selected;
-      const newAppliedInput = selected?.inputDevice?.deviceId || devices.inputDevices[0]?.deviceId || '';
-      const newAppliedOutput = selected?.outputDevice?.deviceId || devices.outputDevices[0]?.deviceId || '';
+      const newAppliedInput = selectedDeviceId(devices.inputDevices, selected?.inputDevice?.deviceId);
+      const newAppliedOutput = selectedDeviceId(devices.outputDevices, selected?.outputDevice?.deviceId);
       
       setAppliedInput(newAppliedInput);
       setAppliedOutput(newAppliedOutput);
       
       setPendingInput(prev => {
-        const stillExists = devices.inputDevices.find((d: AudioInputDevice) => d.deviceId === prev);
-        return stillExists ? prev : newAppliedInput;
+        return includesDevice(devices.inputDevices, prev) ? prev : newAppliedInput;
       });
 
       setPendingOutput(prev => {
-        const stillExists = devices.outputDevices.find((d: AudioOutputDevice) => d.deviceId === prev);
-        return stillExists ? prev : newAppliedOutput;
+        return includesDevice(devices.outputDevices, prev) ? prev : newAppliedOutput;
       });
     });
 
@@ -130,26 +153,30 @@ export const AudioDeviceSettings = ({ user }: AudioDeviceSettingsProps) => {
 
   // Handle save - apply all pending changes
   const handleSave = async () => {
-    if (!hasChanges) return;
+    const canApplyInput = () => pendingInput !== appliedInput && includesDevice(availableDevicesRef.current.inputDevices, pendingInput);
+    const canApplyOutput = () => pendingOutput !== appliedOutput && includesDevice(availableDevicesRef.current.outputDevices, pendingOutput);
+    if (!canApplyInput() && !canApplyOutput()) return;
 
     setSaving(true);
     try {
       let allSuccess = true;
 
-      if (pendingInput !== appliedInput) {
+      if (canApplyInput()) {
         try {
+          const revision = inventoryRevisionRef.current;
           user.setAudioInputDevice(pendingInput);
-          setAppliedInput(pendingInput);
+          if (revision === inventoryRevisionRef.current) setAppliedInput(pendingInput);
         } catch (error) {
           allSuccess = false;
           logger.error('Audio input device update failed', getErrorDetails(error));
         }
       }
 
-      if (pendingOutput !== appliedOutput) {
+      if (canApplyOutput()) {
         try {
+          const revision = inventoryRevisionRef.current;
           user.setAudioOutputDevice(pendingOutput);
-          setAppliedOutput(pendingOutput);
+          if (revision === inventoryRevisionRef.current) setAppliedOutput(pendingOutput);
         } catch (error) {
           allSuccess = false;
           logger.error('Audio output device update failed', getErrorDetails(error));
