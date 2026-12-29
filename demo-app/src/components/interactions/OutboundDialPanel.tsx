@@ -56,7 +56,7 @@ function OutboundDialPanel({ user, open, onOpenChange, disabled }: OutboundDialP
   const isEliteVoiceEnabled = user.isEliteVoiceEnabled;
 
   const [queues, setQueues] = useState(() => user.getAssignedQueues());
-  const queueSubscriptionsRef = useRef<Map<string, string>>(new Map());
+  const queueSubscriptionsRef = useRef<Map<string, { queue: Queue; handlerId: string }>>(new Map());
 
   const getAssignedQueues = useCallback(() => {
     const updated = user.getAssignedQueues();
@@ -69,17 +69,17 @@ function OutboundDialPanel({ user, open, onOpenChange, disabled }: OutboundDialP
     const handlerId = queue.subscribe(QueueEventType.QUEUE_STATUS_CHANGED, () => {
       getAssignedQueues();
     });
-    queueSubscriptionsRef.current.set(queue.queueId, handlerId);
+    queueSubscriptionsRef.current.set(queue.queueId, { queue, handlerId });
   }, [getAssignedQueues]);
 
-  const unsubscribeAllQueues = useCallback((currentQueues: Queue[]) => {
-    for (const [qId, hId] of queueSubscriptionsRef.current.entries()) {
+  const unsubscribeAllQueues = useCallback(() => {
+    const subscriptions = [...queueSubscriptionsRef.current.values()];
+    queueSubscriptionsRef.current.clear();
+    for (const { queue, handlerId } of subscriptions) {
       try {
-        const q = currentQueues.find(queue => queue.queueId === qId);
-        if (q) q.unsubscribe(QueueEventType.QUEUE_STATUS_CHANGED, hId);
+        queue.unsubscribe(QueueEventType.QUEUE_STATUS_CHANGED, handlerId);
       } catch { /* teardown */ }
     }
-    queueSubscriptionsRef.current.clear();
   }, []);
 
   useEffect(() => {
@@ -87,12 +87,12 @@ function OutboundDialPanel({ user, open, onOpenChange, disabled }: OutboundDialP
     for (const q of initialQueues) subscribeToQueue(q);
 
     const cxLoggedInHandlerId = user.subscribe(UserEventType.USER_CX_LOGGED_IN, () => {
-      unsubscribeAllQueues(user.getAssignedQueues());
+      unsubscribeAllQueues();
       const updated = getAssignedQueues();
       for (const q of updated) subscribeToQueue(q);
     });
     const cxLoggedOutHandlerId = user.subscribe(UserEventType.USER_CX_LOGGED_OUT, () => {
-      unsubscribeAllQueues(user.getAssignedQueues());
+      unsubscribeAllQueues();
       const updated = getAssignedQueues();
       for (const q of updated) subscribeToQueue(q);
     });
@@ -100,7 +100,7 @@ function OutboundDialPanel({ user, open, onOpenChange, disabled }: OutboundDialP
     return () => {
       safeUnsubscribeUser(user, UserEventType.USER_CX_LOGGED_IN, cxLoggedInHandlerId);
       safeUnsubscribeUser(user, UserEventType.USER_CX_LOGGED_OUT, cxLoggedOutHandlerId);
-      unsubscribeAllQueues(user.getAssignedQueues());
+      unsubscribeAllQueues();
     };
   }, [user, getAssignedQueues, subscribeToQueue, unsubscribeAllQueues]);
 

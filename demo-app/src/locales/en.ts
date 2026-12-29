@@ -5,6 +5,12 @@
  * Import and use these strings instead of hardcoding text in components.
  */
 export const strings = {
+  signOut: {
+    pending: 'Signing out…',
+    failed: 'Sign out failed',
+    retry: 'Retry sign out',
+    failureHelp: 'Sign out could not be completed. The remote session may already have ended. Check connectivity before deliberately trying again.',
+  },
   // Common strings used across the application
   common: {
     loading: 'Loading...',
@@ -345,6 +351,7 @@ export const strings = {
       consulted: 'Consulted',
       external: 'External',
       externalPlaceholder: 'Enter phone number',
+      externalTransferUnavailable: 'External transfer is currently unavailable.',
       externalTransferFailed: 'External transfer failed',
       attendedTransferLabel: 'Attended Transfer',
       transferFailedTitle: 'Transfer Failed',

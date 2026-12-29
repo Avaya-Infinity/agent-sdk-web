@@ -40,7 +40,7 @@ function prependInteraction(list: Interaction[], interaction: Interaction): Inte
 
 interface MainLayoutProps {
   user: User;
-  onSignOut?: () => void;
+  onSignOut?: () => Promise<void>;
 }
 
 export interface InteractionsContextType {

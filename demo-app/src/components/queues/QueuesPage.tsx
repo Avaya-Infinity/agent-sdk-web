@@ -21,7 +21,8 @@ function QueuesPage({ user }: QueuesPageProps) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isUserLoggedIn, setIsUserLoggedIn] = useState(user.isLoggedInToCx);
   const [queues, setQueues] = useState<Queue[]>([]);
-  const queueSubscriptionsRef = useRef<Map<string, string>>(new Map());
+  const queueSubscriptionsRef = useRef<Map<string, { queue: Queue; handlerId: string }>>(new Map());
+  const queueEffectGenerationRef = useRef(0);
 
   const fetchQueues = useCallback(() => {
     // Personal queues are managed by the platform — the agent cannot log
@@ -36,24 +37,24 @@ function QueuesPage({ user }: QueuesPageProps) {
     const handlerId = queue.subscribe(QueueEventType.QUEUE_STATUS_CHANGED, () => {
       fetchQueues();
     });
-    queueSubscriptionsRef.current.set(queue.queueId, handlerId);
+    queueSubscriptionsRef.current.set(queue.queueId, { queue, handlerId });
   }, [fetchQueues]);
 
-  const unsubscribeAllQueues = useCallback((currentQueues: Queue[]) => {
-    for (const [queueId, handlerId] of queueSubscriptionsRef.current.entries()) {
+  const unsubscribeAllQueues = useCallback(() => {
+    const subscriptions = [...queueSubscriptionsRef.current.entries()];
+    queueSubscriptionsRef.current.clear();
+    for (const [queueId, { queue, handlerId }] of subscriptions) {
       try {
-        const queue = currentQueues.find(q => q.queueId === queueId);
-        if (queue) {
-          queue.unsubscribe(QueueEventType.QUEUE_STATUS_CHANGED, handlerId);
-        }
+        queue.unsubscribe(QueueEventType.QUEUE_STATUS_CHANGED, handlerId);
       } catch (err) {
         logger.warn('Queue unsubscribe failed during teardown', { queueId, ...getErrorDetails(err) });
       }
     }
-    queueSubscriptionsRef.current.clear();
   }, []);
 
   useEffect(() => {
+    queueEffectGenerationRef.current++;
+    setIsRefreshing(false);
     const initialQueues = fetchQueues();
     for (const queue of initialQueues) {
       subscribeToQueue(queue);
@@ -61,7 +62,7 @@ function QueuesPage({ user }: QueuesPageProps) {
 
     const cxLoggedInHandlerId = user.subscribe(UserEventType.USER_CX_LOGGED_IN, () => {
       setIsUserLoggedIn(true);
-      unsubscribeAllQueues(user.getAssignedQueues());
+      unsubscribeAllQueues();
       const updatedQueues = fetchQueues();
       for (const queue of updatedQueues) {
         subscribeToQueue(queue);
@@ -69,7 +70,7 @@ function QueuesPage({ user }: QueuesPageProps) {
     });
     const cxLoggedOutHandlerId = user.subscribe(UserEventType.USER_CX_LOGGED_OUT, () => {
       setIsUserLoggedIn(false);
-      unsubscribeAllQueues(user.getAssignedQueues());
+      unsubscribeAllQueues();
       const updatedQueues = fetchQueues();
       for (const queue of updatedQueues) {
         subscribeToQueue(queue);
@@ -77,9 +78,10 @@ function QueuesPage({ user }: QueuesPageProps) {
     });
 
     return () => {
+      queueEffectGenerationRef.current++;
       safeUnsubscribeUser(user, UserEventType.USER_CX_LOGGED_IN, cxLoggedInHandlerId);
       safeUnsubscribeUser(user, UserEventType.USER_CX_LOGGED_OUT, cxLoggedOutHandlerId);
-      unsubscribeAllQueues(user.getAssignedQueues());
+      unsubscribeAllQueues();
     };
   }, [user, fetchQueues, subscribeToQueue, unsubscribeAllQueues]);
 
@@ -97,10 +99,12 @@ function QueuesPage({ user }: QueuesPageProps) {
   }, [queues]);
 
   const handleRefresh = async () => {
+    const generation = queueEffectGenerationRef.current;
     setIsRefreshing(true);
     try {
       await user.refreshAssignedQueues();
-      unsubscribeAllQueues(user.getAssignedQueues());
+      if (generation !== queueEffectGenerationRef.current) return;
+      unsubscribeAllQueues();
       const updatedQueues = fetchQueues();
       for (const queue of updatedQueues) {
         subscribeToQueue(queue);
@@ -109,7 +113,7 @@ function QueuesPage({ user }: QueuesPageProps) {
     } catch (error) {
       logger.error('Queue refresh failed', getErrorDetails(error));
     } finally {
-      setIsRefreshing(false);
+      if (generation === queueEffectGenerationRef.current) setIsRefreshing(false);
     }
   };
 

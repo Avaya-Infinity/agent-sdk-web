@@ -1,7 +1,7 @@
 {
   "name": "@avaya/infinity-agent-sdk-demo-app",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Sample Application provided to illustrate how to use the Avaya Infinity™ Agent SDK",
   "type": "module",
   "scripts": {
@@ -14,7 +14,7 @@
     "vet": "tsc --noEmit"
   },
   "dependencies": {
-    "@avaya/infinity-agent-sdk": "^1.0.0",
+    "@avaya/infinity-agent-sdk": "^1.0.1",
     "@radix-ui/react-avatar": "^1.1.11",
     "@radix-ui/react-dialog": "^1.1.15",
     "@radix-ui/react-dropdown-menu": "^2.1.16",
@@ -29,8 +29,8 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.563.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "react-router-dom": "^7.18.4",
     "tailwind-merge": "^3.4.0"
   },

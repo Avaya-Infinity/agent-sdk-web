@@ -11,6 +11,8 @@ import { strings } from '@/locales/en';
 interface AvatarDropdownProps {
   user: User;
   onSignOut?: () => void;
+  logoutPending?: boolean;
+  logoutError?: string | null;
 }
 
 /**
@@ -21,6 +23,8 @@ interface AvatarDropdownProps {
 export const AvatarDropdown = ({
   user,
   onSignOut,
+  logoutPending = false,
+  logoutError,
 }: AvatarDropdownProps) => {
   const handleDownloadLogs = () => {
     const blob = AvayaInfinityAgentSdk.exportLogs();
@@ -93,9 +97,12 @@ export const AvatarDropdown = ({
           variant="outline"
           className="w-full"
           onClick={onSignOut}
+          disabled={logoutPending}
+          aria-busy={logoutPending}
         >
-          {strings.common.signOut}
+          {logoutPending ? strings.signOut.pending : strings.common.signOut}
         </Button>
+        {logoutError && <p role="alert" className="mt-2 text-sm text-destructive">{logoutError}</p>}
       </div>
     </>
   );

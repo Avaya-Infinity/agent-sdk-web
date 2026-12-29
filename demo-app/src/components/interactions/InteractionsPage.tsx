@@ -397,14 +397,14 @@ function InteractionsPage({ user }: InteractionsPageProps) {
     }
 
     logger.debug('Interaction subscription set up', { interactionId: interaction.interactionId });
-    
-    // On accept, select the interaction so its detail view opens.
-    // Selecting is enough to re-render the list panel and let it re-query
-    // the interaction for its new status/canAccept() values; no explicit
-    // list refresh is needed here.
+
+    // On accept, select the interaction and refresh its SDK-managed in-place state.
+    // A viewer-targeted consult may already be selected, so setting the same id
+    // does not itself trigger a React render.
     const acceptedHandlerId = interaction.subscribe(InteractionEventType.INTERACTION_ACCEPTED, (event) => {
       logger.info('Interaction accepted', { interactionId: interaction.interactionId, currentStatus: interaction.currentStatus, eventName: event.type });
       setSelectedInteractionId(interaction.interactionId);
+      triggerRerender();
       // Confirm auto-accept post-hoc — only after the accept actually succeeded.
       // Firing on receive would be premature (auto-accept can still fail).
       if (event.payload.isAutoAccepted) {

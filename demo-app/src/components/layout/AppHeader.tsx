@@ -5,7 +5,7 @@ import { WebRtcRegistrationIndicator } from './WebRtcRegistrationIndicator';
 
 interface AppHeaderProps {
   user: User;
-  onSignOut?: () => void;
+  onSignOut?: () => Promise<void>;
   missingAudioDeviceKinds?: MediaDeviceKind[];
 }
 

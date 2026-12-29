@@ -54,7 +54,7 @@ type SelectedTarget =
  *
  * The `selectMethod` and `blindTransferring` steps are eliminated.
  * Blind transfer is initiated inline from the expanded row.
- * Attended/conference states show a consultation card above the dimmed list.
+ * Attended/conference states show a consultation card instead of destination selection.
  */
 type TransferStep =
   | 'list'
@@ -70,6 +70,8 @@ interface TransferPanelProps {
   interaction: Interaction;
   /** True when the user explicitly opened the panel via the Transfer button. */
   userRequestedOpen: boolean;
+  /** Parent-owned visibility, used only to enable keyboard handling. */
+  isVisible: boolean;
   onClose: () => void;
 }
 
@@ -93,7 +95,7 @@ interface TransferPanelProps {
  *   - INTERACTION_TRANSFER_ANSWER — consulted agent answered
  *   - INTERACTION_TRANSFER_CANCEL — transfer cancelled
  */
-function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPanelProps) {
+function TransferPanel({ interaction, userRequestedOpen, isVisible, onClose }: TransferPanelProps) {
   const [transferStep, setTransferStep] = useState<TransferStep>(
     () => deriveInitialTransferStep(interaction)
   );
@@ -117,8 +119,7 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
   // ─── Derived state ───
   // Shows the consultation card (connecting/connected/conference amber overlay).
   const isConsultationCardVisible = (['attendedConnecting', 'attendedConnected', 'conference'] as TransferStep[]).includes(transferStep);
-  // Dims the list and hides header controls — only during active connecting/connected.
-  // In 'conference' the call is stable; the list stays interactive so the agent can add more participants.
+  // Hide the close button only during active connecting/connected; preserve conference close behavior.
   const isTransferInProgress = (['attendedConnecting', 'attendedConnected'] as TransferStep[]).includes(transferStep);
   const showListView = transferStep === 'list' || isConsultationCardVisible;
 
@@ -129,6 +130,7 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
 
   // Elite interactions cannot transfer to user/queue targets — only external is routable.
   const isEliteInteraction = interaction.isElite;
+  const isEliteTransferUnavailable = isEliteInteraction && transferStep === 'list' && !showExternalTab;
   // Elite conference lock: once warm+answered, the SBC cannot drop the controller.
   // Cancel/Close buttons must be hidden/disabled; Complete Conference is always hidden for Elite.
   const isEliteConferenceLocked = isEliteInteraction
@@ -138,11 +140,11 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
   // Fall back to 'users' if external tab becomes unavailable while selected.
   // For Elite interactions, users/queues are not supported, so stay on 'external'.
   useEffect(() => {
-    if (transferType === 'external' && !showExternalTab && !isEliteInteraction) {
+    if (transferType === 'external' && !showExternalTab && !isEliteInteraction && !isConsultationCardVisible) {
       setTransferType('users');
       setExternalNumber('');
     }
-  }, [showExternalTab, transferType, isEliteInteraction]);
+  }, [showExternalTab, transferType, isEliteInteraction, isConsultationCardVisible]);
 
   // Force Elite interactions to the external tab — users/queues are not routable.
   useEffect(() => {
@@ -156,13 +158,6 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
     transferStep === 'attendedConnected' ? 'connected' :
     transferStep === 'conference' ? 'conference' :
     null;
-
-  // ─── Visibility: show if user opened OR if an active transfer/conference step ───
-  // 'conferenceCompleted' is informational only — it should not pin the panel open
-  // after the agent leaves the conference. Without this exclusion, the Transfer button
-  // toggle in CallControlsBar has no visible effect (panel re-opens itself immediately).
-  const isActiveTransferStep = transferStep !== 'list' && transferStep !== 'conferenceCompleted';
-  const isVisible = userRequestedOpen || isActiveTransferStep;
 
   // ─── Sync transferStep with interaction status ───
   function deriveInitialTransferStep(interaction: Interaction): TransferStep {
@@ -337,16 +332,26 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
     };
   }, [interaction]);
 
+  const handleClose = useCallback(() => {
+    if (transferStep === 'conferenceCompleted') {
+      setTransferStep('list');
+      setSelectedTarget(null);
+      setExpandedTargetId(null);
+    }
+    onClose();
+  }, [onClose, transferStep]);
+
   // ─── Escape key to close (only when not mid-transfer) ───
   useEffect(() => {
+    if (!isVisible) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isTransferring && transferStep === 'list') {
-        onClose();
+      if (e.key === 'Escape' && !isTransferring && (transferStep === 'list' || transferStep === 'conferenceCompleted')) {
+        handleClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, isTransferring, transferStep]);
+  }, [handleClose, isTransferring, transferStep, isVisible]);
 
   // ─── Data fetching (debounced) ───
   const handleTypeChange = useCallback((type: TransferType) => {
@@ -361,8 +366,7 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
   }, []);
 
   useEffect(() => {
-    // Also fetch during 'conference' step — list is visible and interactive so the
-    // agent can select a new consult target to add a fourth party to the conference.
+    // Keep list data ready during conference; selection returns after completion.
     const listIsVisible = transferStep === 'list' || transferStep === 'conference';
     if (!listIsVisible || transferType === 'external') return;
 
@@ -412,7 +416,7 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
 
   /** Blind transfer: immediately transfers and completes */
   const handleBlindTransfer = useCallback(async () => {
-    if (!selectedTarget) return;
+    if (!selectedTarget || isConsultationCardVisible || !interaction.canBlindTransfer()) return;
     setIsTransferring(true);
 
     try {
@@ -444,11 +448,11 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
     } finally {
       setIsTransferring(false);
     }
-  }, [selectedTarget, interaction, onClose, addNotification]);
+  }, [selectedTarget, interaction, onClose, addNotification, isConsultationCardVisible]);
 
   /** Blind transfer to external phone number */
   const handleExternalBlindTransfer = useCallback(async () => {
-    if (!externalNumber.trim()) return;
+    if (!externalNumber.trim() || isConsultationCardVisible || !interaction.canExternalBlindTransfer()) return;
     setIsExternalTransferring(true);
 
     try {
@@ -469,11 +473,11 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
     } finally {
       setIsExternalTransferring(false);
     }
-  }, [externalNumber, interaction, onClose, addNotification]);
+  }, [externalNumber, interaction, onClose, addNotification, isConsultationCardVisible]);
 
   /** Attended transfer to an external phone number: initiates a consultation call */
   const handleExternalAttendedTransfer = useCallback(async () => {
-    if (!externalNumber.trim()) return;
+    if (!externalNumber.trim() || isConsultationCardVisible || !interaction.canExternalAttendedTransfer()) return;
     setIsExternalAttendedTransferring(true);
     setTransferStep('attendedConnecting');
 
@@ -496,11 +500,11 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
     } finally {
       setIsExternalAttendedTransferring(false);
     }
-  }, [externalNumber, interaction, addNotification]);
+  }, [externalNumber, interaction, addNotification, isConsultationCardVisible]);
 
   /** Attended transfer: initiates a consultation call to the target */
   const handleAttendedTransfer = useCallback(async () => {
-    if (!selectedTarget) return;
+    if (!selectedTarget || isConsultationCardVisible || !interaction.canAttendedTransfer()) return;
     setIsTransferring(true);
     setTransferStep('attendedConnecting');
 
@@ -533,7 +537,7 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
     } finally {
       setIsTransferring(false);
     }
-  }, [selectedTarget, interaction, addNotification]);
+  }, [selectedTarget, interaction, addNotification, isConsultationCardVisible]);
 
   /** Cancel an in-progress attended transfer */
   const handleCancelTransfer = useCallback(async () => {
@@ -593,8 +597,6 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
   );
 
   // ─── Render ───
-  if (!isVisible) return null;
-
   return (
     <div className="flex-1 min-w-0 min-h-0">
     <div className="flex flex-col h-full min-h-0">
@@ -606,7 +608,7 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
           <div className="flex items-center justify-between px-4 pt-4 pb-3">
             <div className="flex items-center gap-3">
               <h2 className="text-sm font-semibold text-gray-900">{t.title}</h2>
-              {!isTransferInProgress && (
+              {!isConsultationCardVisible && !isEliteTransferUnavailable && (
                 <select
                   value={transferType}
                   onChange={(e) => handleTypeChange(e.target.value as TransferType)}
@@ -621,15 +623,10 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
                   )}
                 </select>
               )}
-              {isEliteInteraction && !showExternalTab && (
-                <span className="text-xs text-gray-500" role="status">
-                  External transfer not enabled for this queue
-                </span>
-              )}
             </div>
             {!isTransferInProgress && (
               <button
-                onClick={isEliteConferenceLocked ? undefined : onClose}
+                onClick={isEliteConferenceLocked ? undefined : handleClose}
                 disabled={isEliteConferenceLocked}
                 title={isEliteConferenceLocked ? 'Not available while Elite conference is active' : undefined}
                 className="p-2 rounded-full hover:bg-gray-100 text-gray-500 hover:text-gray-700
@@ -666,11 +663,12 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
             </div>
           )}
 
-          {/* Search + List + Pagination OR External input (dimmed when consultation active) */}
-          <div className={cn(
-            'flex flex-col flex-1 min-h-0',
-            isTransferInProgress && 'opacity-[0.35] pointer-events-none'
-          )}>
+          {/* Show new destinations only after the current consultation is completed or cancelled. */}
+          {isEliteTransferUnavailable && (
+            <p role="status" className="px-4 pb-3 text-sm text-muted-foreground">{t.externalTransferUnavailable}</p>
+          )}
+          {!isConsultationCardVisible && !isEliteTransferUnavailable && (
+          <div className="flex flex-col flex-1 min-w-0 min-h-0">
             {transferType === 'external' ? (
               /* ── External phone number input ── */
               <div className="px-4 pb-3 flex flex-col gap-3">
@@ -685,8 +683,12 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
                     className="pl-9"
                     aria-label={t.externalPlaceholder}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter' && externalNumber.trim() && !isExternalTransferring) {
-                        handleExternalBlindTransfer();
+                      if (e.key === 'Enter' && externalNumber.trim() && !isExternalTransferring && !isExternalAttendedTransferring) {
+                        if (interaction.canExternalBlindTransfer()) {
+                          handleExternalBlindTransfer();
+                        } else if (interaction.canExternalAttendedTransfer()) {
+                          handleExternalAttendedTransfer();
+                        }
                       }
                     }}
                   />
@@ -824,6 +826,7 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
               </div>
             )}
           </div>
+          )}
         </>
       )}
 
@@ -833,7 +836,7 @@ function TransferPanel({ interaction, userRequestedOpen, onClose }: TransferPane
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-gray-900">{t.conferenceCompleted}</h2>
             <button
-              onClick={() => { setTransferStep('list'); setSelectedTarget(null); setExpandedTargetId(null); }}
+              onClick={handleClose}
               className="p-2 rounded-full hover:bg-gray-100 text-gray-500 hover:text-gray-700
                          focus:outline-none focus:ring-2 focus:ring-blue-300 cursor-pointer"
               aria-label="Close"

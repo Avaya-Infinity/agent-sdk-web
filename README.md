@@ -1,6 +1,7 @@
 # Avaya Infinity™ Agent SDK
 
 ## Introduction
+
 The Avaya Infinity™ platform provides the Agent SDK, which is a library that provides APIs designed to facilitate the seamless integration of Avaya Infinity™ contact center agent functionalities into the client application of your choice.
 
 > ⚠️ Disclaimer
@@ -16,8 +17,8 @@ To get started with the Agent SDK and quickly tryout the functionalities provide
 1. Review the key components and integration flow involved to achieve Agent SDK integration in the [Overview](#overview) section.
 2. Obtain the [necessary access information for Agent SDK](#details-required-for-agent-sdk-client) from the Avaya Infinity™ Admin Console.
 3. Refer to these supporting artifacts:
-	- [Agent SDK API documentation](https://avaya-infinity.github.io/agent-sdk-web/)
-	- [Demo Client Application](./demo-app)
+ - [Agent SDK API documentation](https://avaya-infinity.github.io/agent-sdk-web/)
+ - [Demo Client Application](./demo-app)
 4. Integrate your client application with Agent SDK to enable contact center agent capabilities.
 
 ## Overview
@@ -60,10 +61,10 @@ Providing the IdP hint during SDK initialization will redirect the agent to the 
 
 > [!NOTE]
 >
-> Same agent simultaneously logging into Agent Desktop and Agent SDK is not supported. 
+> Same agent simultaneously logging into Agent Desktop and Agent SDK is not supported.
 > Multi-tab and Multi-browser is not supported in Agent SDK.
 
-# Supported Browsers
+## Supported Browsers
 
 The Agent SDK requires browsers that support at least ECMAScript 2022 or newer.
 
